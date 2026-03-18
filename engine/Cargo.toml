@@ -1,0 +1,9 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cozy-chess = "0.3"
+pyrrhic-rs = "0.1"
+vampirc-uci = "0.11"
