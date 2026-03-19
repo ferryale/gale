@@ -3,6 +3,8 @@ use vampirc_uci::{parse_one, UciMessage};
 use std::io::{self, BufRead};
 use std::str::FromStr;
 
+mod search;
+
 #[derive(Clone)]
 struct Adapter;
 
@@ -37,39 +39,6 @@ impl pyrrhic_rs::EngineAdapter for Adapter {
     fn king_attacks(sq: u64) -> u64 {
         get_king_moves(tb_square(sq)).0
     }
-}
-
-fn best_tb_move(board: &Board, tb: &pyrrhic_rs::TableBases<Adapter>) -> Option<Move> {
-    let mut best_move = None;
-    let mut best_score = i32::MIN;
-    board.generate_moves(|moves| {
-        for mv in moves {
-            let mut new_board = board.clone();
-            new_board.play(mv);
-            let white   = new_board.colors(Color::White).0;
-            let black   = new_board.colors(Color::Black).0;
-            let kings   = new_board.pieces(Piece::King).0;
-            let queens  = new_board.pieces(Piece::Queen).0;
-            let rooks   = new_board.pieces(Piece::Rook).0;
-            let bishops = new_board.pieces(Piece::Bishop).0;
-            let knights = new_board.pieces(Piece::Knight).0;
-            let pawns   = new_board.pieces(Piece::Pawn).0;
-            let rule50  = new_board.halfmove_clock() as u32;
-            let turn    = new_board.side_to_move() == Color::White;
-            match tb.probe_wdl(white, black, kings, queens, rooks, bishops, knights, pawns, rule50, turn) {
-                Ok(wdl) => {
-                    let score = -(wdl as i32);
-                    if score > best_score {
-                        best_score = score;
-                        best_move = Some(mv);
-                    }
-                }
-                Err(_) => {}
-            }
-        }
-        false
-    });
-    best_move
 }
 
 fn parse_position(line: &str) -> Board {
@@ -126,12 +95,8 @@ fn main() {
                 board = parse_position(&line);
             }
             UciMessage::Go { .. } => {
-                let mv = if board.occupied().len() <= 5 {
-                    tb.as_ref().and_then(|t| best_tb_move(&board, t))
-                } else {
-                    None
-                }
-                .or_else(|| {
+                let (mv, _positions) = search::mcts::search(&board, &tb, 100);
+                let mv = mv.or_else(|| {
                     let mut first = None;
                     board.generate_moves(|moves| {
                         for m in moves {

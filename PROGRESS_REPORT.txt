@@ -1,0 +1,53 @@
+Status: COMPLETE
+
+### Implemented
+- engine/src/main.rs (modified)
+- engine/src/search/mod.rs (created)
+- engine/src/search/node.rs (created)
+- engine/src/search/mcts.rs (created)
+- engine/src/search/rollout.rs (created)
+
+### Build
+    Finished dev profile [unoptimized + debuginfo] target(s) in 0.04s
+
+### Tests
+    Running unittests src/main.rs (target/debug/deps/engine-64a9417b5d137a69)
+
+running 14 tests
+test search::mcts::tests::test_backpropagation_flips_wdl ... ok
+test search::mcts::tests::test_backpropagation_increments_visits ... ok
+test search::mcts::tests::test_node_piece_count_endgame ... ok
+test search::mcts::tests::test_node_piece_count_starting_position ... ok
+test search::mcts::tests::test_node_wdl_average_correct ... ok
+test search::mcts::tests::test_expansion_marks_node_expanded ... ok
+test search::mcts::tests::test_node_wdl_average_no_visits ... ok
+test search::mcts::tests::test_expansion_children_have_correct_parent ... ok
+test search::mcts::tests::test_ucb_returns_infinity_for_unvisited_node ... ok
+test search::mcts::tests::test_ucb_higher_wdl_scores_higher ... ok
+test search::mcts::tests::test_expansion_starting_position_has_20_moves ... ok
+test search::mcts::tests::test_rollout_returns_valid_wdl ... ok
+test search::mcts::tests::test_search_returns_legal_move ... ok
+test search::mcts::tests::test_extracted_positions_in_target_piece_counts ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+### Verification
+$ printf "uci\nisready\nposition startpos\ngo\nquit\n" | ./target/debug/engine
+id name Gale
+id author Ale
+uciok
+readyok
+bestmove e2e4
+
+$ printf "uci\nisready\nposition fen 8/8/8/8/8/6K1/8/4k1R1 w - - 0 1\ngo\nquit\n" | ./target/debug/engine
+readyok
+bestmove g3f4
+
+### Issues
+- Initial compilation failed due to incorrect delimiter placement and missing imports.
+- `pyrrhic_rs::Wdl` resolution failed due to version mismatch with `pyrrhic-rs-0.1.0` (required using `WdlProbeResult` variants).
+- `Board::halfmove_clock` access required conversion to method call `halfmove_clock()`.
+- All resolved by adjusting code and imports.
+
+### Blockers
+None.

@@ -1,0 +1,136 @@
+---
+name: MCTS-Test
+description: MCTS test suite for Gale chess engine
+invokable: true
+---
+Write these tests in engine/src/search/mcts.rs inside #[cfg(test)].
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::str::FromStr;
+
+    // UCB
+    #[test]
+    fn test_ucb_returns_infinity_for_unvisited_node() {
+        let node = Node::new(Board::default(), None, None);
+        assert_eq!(ucb_score(&node, 10), f32::INFINITY);
+    }
+
+    #[test]
+    fn test_ucb_higher_wdl_scores_higher() {
+        let mut good = Node::new(Board::default(), None, None);
+        good.visits = 100; good.wdl_sum = 80.0;
+        let mut bad = Node::new(Board::default(), None, None);
+        bad.visits = 100; bad.wdl_sum = 20.0;
+        assert!(ucb_score(&good, 1000) > ucb_score(&bad, 1000));
+    }
+
+    // Node
+    #[test]
+    fn test_node_piece_count_starting_position() {
+        let node = Node::new(Board::default(), None, None);
+        assert_eq!(node.piece_count, 32);
+    }
+
+    #[test]
+    fn test_node_piece_count_endgame() {
+        let board = Board::from_str("8/8/8/8/8/6K1/8/4k1R1 w - - 0 1").unwrap();
+        let node = Node::new(board, None, None);
+        assert_eq!(node.piece_count, 3);
+    }
+
+    #[test]
+    fn test_node_wdl_average_no_visits() {
+        let node = Node::new(Board::default(), None, None);
+        assert_eq!(node.wdl_average(), 0.0);
+    }
+
+    #[test]
+    fn test_node_wdl_average_correct() {
+        let mut node = Node::new(Board::default(), None, None);
+        node.visits = 4; node.wdl_sum = 3.0;
+        assert!((node.wdl_average() - 0.75).abs() < 1e-6);
+    }
+
+    // Expansion
+    #[test]
+    fn test_expansion_starting_position_has_20_moves() {
+        let mut tree = MctsTree::new(Board::default());
+        expand(&mut tree, 0);
+        assert_eq!(tree.nodes[0].children.len(), 20);
+    }
+
+    #[test]
+    fn test_expansion_marks_node_expanded() {
+        let mut tree = MctsTree::new(Board::default());
+        expand(&mut tree, 0);
+        assert!(tree.nodes[0].is_expanded);
+    }
+
+    #[test]
+    fn test_expansion_children_have_correct_parent() {
+        let mut tree = MctsTree::new(Board::default());
+        expand(&mut tree, 0);
+        for &idx in &tree.nodes[0].children {
+            assert_eq!(tree.nodes[idx].parent, Some(0));
+        }
+    }
+
+    // Backpropagation
+    #[test]
+    fn test_backpropagation_increments_visits() {
+        let mut tree = MctsTree::new(Board::default());
+        expand(&mut tree, 0);
+        let child = tree.nodes[0].children[0];
+        backpropagate(&mut tree, child, 1.0);
+        assert_eq!(tree.nodes[0].visits, 1);
+        assert_eq!(tree.nodes[child].visits, 1);
+    }
+
+    #[test]
+    fn test_backpropagation_flips_wdl() {
+        let mut tree = MctsTree::new(Board::default());
+        expand(&mut tree, 0);
+        let child = tree.nodes[0].children[0];
+        backpropagate(&mut tree, child, 1.0);
+        assert!((tree.nodes[child].wdl_sum - 1.0).abs() < 1e-6);
+        assert!((tree.nodes[0].wdl_sum - 0.0).abs() < 1e-6);
+    }
+
+    // Rollout
+    #[test]
+    fn test_rollout_returns_valid_wdl() {
+        let mut rng = Rng::new(42);
+        let wdl = rollout(&Board::default(), &None, &mut rng);
+        assert!(wdl == 0.0 || wdl == 0.5 || wdl == 1.0);
+    }
+
+    // Full search
+    #[test]
+    fn test_search_returns_legal_move() {
+        let board = Board::default();
+        let (mv, _) = search(&board, &None, 50);
+        assert!(mv.is_some());
+        let mv = mv.unwrap();
+        let mut legal = vec![];
+        board.generate_moves(|pm| { for m in pm { legal.push(m); } false });
+        assert!(legal.contains(&mv));
+    }
+
+    #[test]
+    fn test_extracted_positions_in_target_piece_counts() {
+        let board = Board::from_str("8/8/8/3k4/3r4/3K4/3R4/8 w - - 0 1").unwrap();
+        let (_, positions) = search(&board, &None, 200);
+        for (_, _, pc) in &positions {
+            assert!(TARGET_PIECE_COUNTS.contains(pc));
+        }
+    }
+}
+```
+
+Run with:
+```bash
+cd ~/projects/gale/engine && cargo test
+```

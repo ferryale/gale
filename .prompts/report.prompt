@@ -1,0 +1,34 @@
+---
+name: Report
+description: Report progress to the lead architect
+invokable: true
+---
+Report progress to the lead architect. Be factual and precise. No padding.
+
+## Format
+
+Status: COMPLETE | PARTIAL | BLOCKED
+
+### Implemented
+[list every file created/modified]
+
+### Build
+[exact output of: cargo build 2>&1 | tail -10]
+
+### Tests
+[exact output of: cargo test 2>&1]
+
+### Verification
+[exact output of UCI test commands from spec]
+
+### Issues
+[exact error messages and what you tried]
+
+### Blockers
+[what is blocked and why — only if status is BLOCKED]
+
+## Rules
+- Paste exact terminal output. Never summarise it.
+- Never say tests pass without pasting output.
+- Never omit errors.
+- If partially working, say exactly what works and what does not.

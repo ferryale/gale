@@ -1,0 +1,24 @@
+---
+name: Project
+description: Gale chess engine project overview
+invokable: true
+---
+Gale is a neural chess engine in Rust with a Python training pipeline. It learns chess from scratch anchored to Syzygy endgame tablebases (perfect ground truth for <=5 pieces). No human games. No hardcoded chess knowledge.
+
+## Components
+- MCTS with UCB — search algorithm, random rollouts, later guided by networks
+- NNUE — fast MLP eval, trained bottom-up from tablebases via Monte Carlo
+- Opening Policy — graph-based eval for high piece counts, trained top-down via self-play
+
+## Repo
+GitHub: https://github.com/ferryale/gale
+Local: ~/projects/gale
+
+## Stack
+- Rust: engine, search, UCI, inference
+- Python: training pipeline (train/)
+- cozy-chess 0.3, pyrrhic-rs 0.1, vampirc-uci 0.11
+- Tablebases: ~/projects/gale/data/syzygy/3-4-5
+
+## Current Phase
+MCTS with UCB and random rollouts. Tablebase probing works for <=5 pieces.

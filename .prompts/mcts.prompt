@@ -1,0 +1,180 @@
+---
+name: MCTS
+description: MCTS implementation spec for Gale chess engine
+invokable: true
+---
+Implement Monte Carlo Tree Search with UCB selection in engine/src/search/.
+
+## Module Structure
+Create:
+- engine/src/search/mod.rs
+- engine/src/search/node.rs
+- engine/src/search/mcts.rs
+- engine/src/search/rollout.rs
+
+Add to engine/src/main.rs: `mod search;`
+
+## Node Struct (node.rs)
+```rust
+use cozy_chess::{Board, Move};
+
+pub struct Node {
+    pub board: Board,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    pub move_from_parent: Option<Move>,
+    pub visits: u32,
+    pub wdl_sum: f32,
+    pub is_expanded: bool,
+    pub piece_count: u8,
+}
+
+impl Node {
+    pub fn new(board: Board, parent: Option<usize>, mv: Option<Move>) -> Self {
+        let piece_count = board.occupied().len() as u8;
+        Self { board, parent, children: vec![], move_from_parent: mv,
+               visits: 0, wdl_sum: 0.0, is_expanded: false, piece_count }
+    }
+    pub fn wdl_average(&self) -> f32 {
+        if self.visits == 0 { return 0.0; }
+        self.wdl_sum / self.visits as f32
+    }
+}
+```
+
+## MCTS Tree (mcts.rs)
+```rust
+pub const C: f32 = 1.41;
+pub const MIN_VISITS: u32 = 10;
+pub const TARGET_PIECE_COUNTS: &[u8] = &[6, 7, 8];
+
+pub struct MctsTree { pub nodes: Vec<Node> }
+
+impl MctsTree {
+    pub fn new(root_board: Board) -> Self {
+        Self { nodes: vec![Node::new(root_board, None, None)] }
+    }
+}
+
+pub fn ucb_score(node: &Node, parent_visits: u32) -> f32 {
+    if node.visits == 0 { return f32::INFINITY; }
+    node.wdl_average() + C * ((parent_visits as f32).ln() / node.visits as f32).sqrt()
+}
+
+pub fn select(tree: &MctsTree) -> usize {
+    let mut current = 0;
+    loop {
+        let node = &tree.nodes[current];
+        if !node.is_expanded || node.children.is_empty() { return current; }
+        let pv = node.visits;
+        current = *node.children.iter().max_by(|&&a, &&b| {
+            ucb_score(&tree.nodes[a], pv).partial_cmp(&ucb_score(&tree.nodes[b], pv)).unwrap()
+        }).unwrap();
+    }
+}
+
+pub fn expand(tree: &mut MctsTree, node_idx: usize) {
+    let board = tree.nodes[node_idx].board.clone();
+    let mut moves = vec![];
+    board.generate_moves(|pm| { for mv in pm { moves.push(mv); } false });
+    for mv in moves {
+        let mut nb = board.clone();
+        nb.play(mv);
+        let child = Node::new(nb, Some(node_idx), Some(mv));
+        let idx = tree.nodes.len();
+        tree.nodes.push(child);
+        tree.nodes[node_idx].children.push(idx);
+    }
+    tree.nodes[node_idx].is_expanded = true;
+}
+
+pub fn backpropagate(tree: &mut MctsTree, node_idx: usize, mut wdl: f32) {
+    let mut current = Some(node_idx);
+    while let Some(idx) = current {
+        tree.nodes[idx].visits += 1;
+        tree.nodes[idx].wdl_sum += wdl;
+        wdl = 1.0 - wdl;
+        current = tree.nodes[idx].parent;
+    }
+}
+
+pub fn best_move(tree: &MctsTree) -> Option<Move> {
+    tree.nodes[0].children.iter()
+        .max_by_key(|&&idx| tree.nodes[idx].visits)
+        .and_then(|&idx| tree.nodes[idx].move_from_parent)
+}
+
+pub fn extract_positions(tree: &MctsTree) -> Vec<(Board, f32, u8)> {
+    tree.nodes.iter()
+        .filter(|n| n.visits >= MIN_VISITS && TARGET_PIECE_COUNTS.contains(&n.piece_count))
+        .map(|n| (n.board.clone(), n.wdl_average(), n.piece_count))
+        .collect()
+}
+```
+
+## Rollout (rollout.rs)
+Play random moves until terminal. Terminal priority:
+1. <=5 pieces → probe tablebase → return WDL
+2. No moves + in check → checkmate → return 0.0
+3. No moves + not in check → stalemate → return 0.5
+4. halfmove_clock >= 100 → return 0.5
+5. Otherwise → play random move, continue
+
+Use this simple RNG (no external crate needed):
+```rust
+pub struct Rng { state: u64 }
+impl Rng {
+    pub fn new(seed: u64) -> Self { Self { state: seed } }
+    pub fn next_usize(&mut self) -> usize {
+        self.state = self.state.wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.state >> 33) as usize
+    }
+}
+```
+
+## Full Search Loop (mcts.rs)
+```rust
+pub fn search(
+    board: &Board,
+    tb: &Option<pyrrhic_rs::TableBases<Adapter>>,
+    n_rollouts: u32,
+) -> (Option<Move>, Vec<(Board, f32, u8)>) {
+    let mut tree = MctsTree::new(board.clone());
+    let mut rng = Rng::new(42);
+    for _ in 0..n_rollouts {
+        let selected = select(&tree);
+        if tree.nodes[selected].visits > 0 {
+            expand(&mut tree, selected);
+            let node_to_rollout = tree.nodes[selected].children
+                .first().copied().unwrap_or(selected);
+            let wdl = rollout(&tree.nodes[node_to_rollout].board, tb, &mut rng);
+            backpropagate(&mut tree, node_to_rollout, wdl);
+        } else {
+            let wdl = rollout(&tree.nodes[selected].board, tb, &mut rng);
+            backpropagate(&mut tree, selected, wdl);
+        }
+    }
+    (best_move(&tree), extract_positions(&tree))
+}
+```
+
+## UCI Integration (main.rs Go handler)
+```rust
+UciMessage::Go { .. } => {
+    let (mv, _positions) = search::mcts::search(&board, &tb, 100);
+    let mv = mv.or_else(|| {
+        let mut first = None;
+        board.generate_moves(|moves| { for m in moves { first = Some(m); break; } true });
+        first
+    });
+    if let Some(m) = mv { println!("bestmove {}", m); }
+}
+```
+
+## Verify
+```bash
+cd ~/projects/gale/engine && cargo build
+printf "uci\nisready\nposition startpos\ngo\nquit\n" | ./target/debug/engine
+printf "uci\nisready\nposition fen 8/8/8/8/8/6K1/8/4k1R1 w - - 0 1\ngo\nquit\n" | ./target/debug/engine
+```
