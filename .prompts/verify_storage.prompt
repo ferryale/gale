@@ -1,0 +1,56 @@
+---
+name: Verify-Storage
+description: Verify storage wiring before running storage tests
+invokable: true
+---
+Two things to fix and verify before running storage tests.
+
+## Fix 1 — Update verification FEN
+
+The FEN used for verification is illegal (rook giving check with white to move).
+Use this legal KRK position instead for all future verification:
+
+```
+8/8/8/8/8/6K1/8/R3k3 w - - 0 1
+```
+
+White King g3, White Rook a1, Black King e1. White to move. Legal position.
+Expected: engine returns a tablebase winning move, not a random king move.
+
+```bash
+cd ~/projects/gale/engine
+printf "uci\nisready\nposition fen 8/8/8/8/8/6K1/8/R3k3 w - - 0 1\ngo\nquit\n" \
+  | TB_PATH=../data/syzygy/3-4-5 ./target/debug/engine
+```
+
+## Fix 2 — Verify position files are written to disk
+
+Run the engine and check that position files are created:
+
+```bash
+cd ~/projects/gale/engine
+
+TB_PATH=../data/syzygy/3-4-5 DATA_PATH=../data ./target/debug/engine << 'INPUT'
+uci
+isready
+position startpos
+go
+quit
+INPUT
+
+ls -lh ../data/positions_*.bin 2>/dev/null || echo "no position files created"
+wc -c ../data/positions_*.bin 2>/dev/null || echo "no files to count"
+```
+
+Expected: one or more `positions_Npc.bin` files exist. Size will be small or zero
+with 100 rollouts from starting position — that is normal. The file must exist.
+
+If no files are created, the PositionWriter is not wired correctly in main.rs.
+In that case paste the full Go handler from main.rs in your report.
+
+## Report back
+
+Include:
+- Output of the legal FEN test (Fix 1)
+- Output of ls and wc commands (Fix 2)
+- If no files created: paste the Go handler from main.rs

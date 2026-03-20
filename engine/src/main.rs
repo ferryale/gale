@@ -76,10 +76,11 @@ fn parse_position(line: &str) -> Board {
 fn main() {
     let tb_path = std::env::var("TB_PATH")
         .unwrap_or_else(|_| "../data/syzygy/3-4-5".to_string());
-    let tb = match pyrrhic_rs::TableBases::<Adapter>::new(&tb_path) {
-        Ok(t) => Some(t),
-        Err(_) => None,
-    };
+    let tb = pyrrhic_rs::TableBases::<Adapter>::new(&tb_path).ok();
+    let data_path = std::env::var("DATA_PATH")
+        .unwrap_or_else(|_| "../data".to_string());
+    let mut writer = search::storage::PositionWriter::new(&data_path, 10_000);
+
     let mut board = Board::default();
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
@@ -95,15 +96,21 @@ fn main() {
                 board = parse_position(&line);
             }
             UciMessage::Go { .. } => {
-                let (mv, _positions) = search::mcts::search(&board, &tb, 100);
+                let (mv, positions) = search::mcts::search(&board, &tb, 100);
+                
+                // Store extracted positions
+                for (pos_board, wdl, pc) in positions {
+                    writer.push(&pos_board, wdl, pc);
+                }
+                writer.flush_all();
+
                 let mv = mv.or_else(|| {
                     let mut first = None;
                     board.generate_moves(|moves| {
-                        for m in moves {
+                        if let Some(m) = moves.into_iter().next() {
                             first = Some(m);
-                            break;
                         }
-                        true
+                        false
                     });
                     first
                 });
