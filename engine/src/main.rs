@@ -119,7 +119,78 @@ fn main() {
                 }
             }
             UciMessage::Quit => break,
-            _ => {}
+            _ => {
+                if line.trim() == "probe" {
+                    probe_and_print(&board, &tb);
+                }
+            }
         }
+    }
+}
+
+fn probe_and_print(board: &Board, tb: &Option<pyrrhic_rs::TableBases<Adapter>>) {
+    let tb = match tb {
+        Some(t) => t,
+        None => {
+            eprintln!("probe: no tablebase loaded");
+            return;
+        }
+    };
+
+    let mut results: Vec<(Move, i32)> = vec![];
+
+    board.generate_moves(|moves| {
+        for mv in moves {
+            let mut new_board = board.clone();
+            new_board.play(mv);
+            let white   = new_board.colors(Color::White).0;
+            let black   = new_board.colors(Color::Black).0;
+            let kings   = new_board.pieces(Piece::King).0;
+            let queens  = new_board.pieces(Piece::Queen).0;
+            let rooks   = new_board.pieces(Piece::Rook).0;
+            let bishops = new_board.pieces(Piece::Bishop).0;
+            let knights = new_board.pieces(Piece::Knight).0;
+            let pawns   = new_board.pieces(Piece::Pawn).0;
+            let rule50  = new_board.halfmove_clock() as u32;
+            let turn    = new_board.side_to_move() == Color::White;
+            match tb.probe_wdl(white, black, kings, queens, rooks,
+                               bishops, knights, pawns, rule50, turn) {
+                Ok(wdl) => {
+                    let score = -(wdl as i32);
+                    results.push((mv, score));
+                }
+                Err(_) => {
+                    eprintln!("probe: failed for move {}", mv);
+                }
+            }
+        }
+        false
+    });
+
+    if results.is_empty() {
+        println!("probe: no tablebase results");
+        return;
+    }
+
+    results.sort_by(|a, b| b.1.cmp(&a.1));
+
+    for (mv, score) in &results {
+        let label = match score {
+            1  => "WIN",
+            0  => "DRAW",
+            -1 => "LOSS",
+            _  => "UNKNOWN",
+        };
+        println!("probe: {} {} ({})", mv, label, score);
+    }
+
+    if let Some((best, score)) = results.first() {
+        let label = match score {
+            1  => "WIN",
+            0  => "DRAW",
+            -1 => "LOSS",
+            _  => "UNKNOWN",
+        };
+        println!("probe: bestmove {} {} ({})", best, label, score);
     }
 }

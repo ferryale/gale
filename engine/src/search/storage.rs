@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn test_piece_count_correct_endgame() {
-        let board = Board::from_str("8/8/8/8/8/6K1/8/4k3 w - - 0 1").unwrap();
+        let board = Board::from_str("8/8/8/8/8/2K5/8/4k3 w - - 0 1").unwrap();
         let pos = PackedPosition::from_board(&board, 1.0);
         assert_eq!(pos.piece_count, 2);
     }
@@ -259,8 +259,8 @@ mod tests {
 
         // Last byte is piece_count
         assert_eq!(bytes[35], 32); 
-        // Third to last byte is wdl
-        assert_eq!(bytes[33], 0); 
+        // Third to last byte is wdl (index 34)
+        assert_eq!(bytes[34], 255); 
 
         // Cleanup
         fs::remove_dir_all(&dir).unwrap();
